@@ -209,3 +209,40 @@ def test_concurrent_returns_cannot_exceed_sale_amount():
 
     assert statuses.count(200) == 1
     assert statuses.count(400) == 1
+
+from concurrent.futures import ThreadPoolExecutor
+
+
+def test_concurrent_voids_allow_only_one_void():
+    sale = event("sale-concurrent-void", "sale", 1000)
+    sale_id = sale["event_id"]
+
+    sale_response = upload([sale])
+    assert sale_response.status_code == 200
+
+    void_a = event(
+        "void-concurrent-a",
+        "void",
+        None,
+        sale_id
+    )
+
+    void_b = event(
+        "void-concurrent-b",
+        "void",
+        None,
+        sale_id
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(upload, [void_a]),
+            executor.submit(upload, [void_b])
+        ]
+
+        responses = [future.result() for future in futures]
+
+    statuses = [response.status_code for response in responses]
+
+    assert statuses.count(200) == 1
+    assert statuses.count(400) == 1
