@@ -7,6 +7,13 @@ from app.databases.dependency import get_db
 from app.models import Event
 from app.schemas.event import BatchEventRequest
 from app.services.event_service import process_event
+from datetime import date
+from fastapi import Depends, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.databases.dependency import get_db
+from app.models import DailyTotal
 
 router = APIRouter(prefix="/api/v1/events", tags=["Events"])
 
@@ -68,3 +75,34 @@ def ingest_batch(
             status_code=400,
             detail=str(exc)
         )
+
+@router.get("/daily-totals")
+def get_daily_totals(
+    store_id: str,
+    start_date: date,
+    end_date: date,
+    db: Session = Depends(get_db)
+):
+    if start_date > end_date:
+        raise HTTPException(
+            status_code=400,
+            detail="start_date cannot be after end_date"
+        )
+
+    rows = db.scalars(
+        select(DailyTotal)
+        .where(
+            DailyTotal.store_id == store_id,
+            DailyTotal.business_date >= start_date,
+            DailyTotal.business_date <= end_date
+        )
+        .order_by(DailyTotal.business_date)
+    ).all()
+
+    return [
+        {
+            "business_date": row.business_date,
+            "net_total_minor": row.net_total_minor
+        }
+        for row in rows
+    ]

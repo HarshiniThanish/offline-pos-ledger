@@ -1,7 +1,17 @@
-from sqlalchemy import String, Integer, DateTime, ForeignKey, UniqueConstraint, func
+
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import (
+    Integer,
+    Date,
+    DateTime,
+    ForeignKey,
+    UniqueConstraint,
+    func
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
-import uuid
 
 from app.databases.connection import Base
 
@@ -14,23 +24,32 @@ class LedgerEntry(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
     )
 
     event_id: Mapped[str] = mapped_column(
-        ForeignKey("events.event_id"), nullable=False
+        ForeignKey("events.event_id"),
+        nullable=False
     )
 
     store_id: Mapped[str] = mapped_column(
-        ForeignKey("stores.id"), nullable=False
+        ForeignKey("stores.id"),
+        nullable=False
     )
 
-    business_date: Mapped[DateTime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+    business_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
     )
 
-    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    amount_minor: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False
+    )
 
-    created_at: Mapped[DateTime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now()
     )
