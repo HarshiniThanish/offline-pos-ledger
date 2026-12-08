@@ -10,7 +10,7 @@ from app.models import (
     PendingReference, DailyTotal
 )
 
-
+# Determines the stores's business date
 def get_business_date(db: Session, store_id: str, occurred_at):
     store = db.get(Store, store_id)
 
@@ -21,7 +21,7 @@ def get_business_date(db: Session, store_id: str, occurred_at):
         ZoneInfo(store.timezone)
     ).date()
 
-
+#Updates the daily aggregated total
 def update_daily_total(db: Session, store_id: str, business_date: date, amount: int):
     statement = insert(DailyTotal).values(
         store_id=store_id,
@@ -39,7 +39,7 @@ def update_daily_total(db: Session, store_id: str, business_date: date, amount: 
 
     db.execute(statement)
 
-
+#creates the financial ledger entry
 def create_ledger_entry(db: Session, event: Event, amount: int):
     business_date = get_business_date(
         db, event.store_id, event.occurred_at
@@ -63,7 +63,7 @@ def create_ledger_entry(db: Session, event: Event, amount: int):
             db, event.store_id, business_date, amount
         )
 
-
+#stores an event whose ref hasn't arrived
 def park_event(db: Session, event: Event):
     db.add(PendingReference(
         event_id=event.event_id,
@@ -74,7 +74,7 @@ def park_event(db: Session, event: Event):
 
     event.processing_status = "parked"
 
-
+#Determine how to process an incoming event
 def process_event(db: Session, event: Event):
     if event.event_type == "sale":
         create_ledger_entry(db, event, event.amount_minor)
@@ -119,7 +119,7 @@ def process_event(db: Session, event: Event):
     # Other event types are stored but not financially processed in Level 1.
     event.processing_status = "applied"
 
-
+#applies a return or void against its sale
 def apply_reference(db: Session, event: Event, sale: Event):
     if event.event_type == "return":
         amount = -event.amount_minor
