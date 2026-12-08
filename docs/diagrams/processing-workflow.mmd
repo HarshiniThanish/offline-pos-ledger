@@ -1,0 +1,37 @@
+flowchart TD
+    A["Terminal creates event"] --> B{"Connectivity available?"}
+    B -- No --> C["Queue event locally<br/><b>Level 1: outage harness simulation</b>"]
+    C --> D["Reconnect and upload batch"]
+    B -- Yes --> D
+    D --> E["Validate payload and timestamp"]
+    E --> F{"Valid?"}
+    F -- No --> X["Reject batch / rollback transaction"]
+    F -- Yes --> G["Insert event using unique event_id"]
+    G --> H{"Already exists?"}
+    H -- Yes --> I["Count duplicate; no second effect"]
+    H -- No --> J{"Event type"}
+    J -- Sale --> K["Create positive ledger entry"]
+    K --> L["Resolve parked references"]
+    J -- Return / void --> M{"Referenced sale applied?"}
+    M -- No --> N["Park reference"]
+    M -- Yes --> O["Lock sale and validate constraints"]
+    O --> P{"Financially valid?"}
+    P -- No --> Q["Reject / retain parked item for review"]
+    P -- Yes --> R["Create negative ledger effect"]
+    J -- Gift card --> G2["Level 2 planned<br/>Lease / limit / authorization"]
+    J -- Loyalty --> G3["Level 3 planned<br/>Convergent earn / burn"]
+    L --> S["Update daily-total read model"]
+    R --> S
+    I --> T["Commit batch"]
+    N --> T
+    S --> T
+    G2 -.-> T
+    G3 -.-> T
+    T --> U["Read totals / rebuild read model"]
+
+    classDef done fill:#e7f6ec,stroke:#21834a,color:#123d25;
+    classDef planned2 fill:#fff4dc,stroke:#b7791f,color:#68420b,stroke-dasharray:5 3;
+    classDef planned3 fill:#eee8ff,stroke:#7652b5,color:#39266c,stroke-dasharray:5 3;
+    class A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,X done;
+    class G2 planned2;
+    class G3 planned3;

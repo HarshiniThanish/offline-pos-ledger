@@ -1,0 +1,69 @@
+flowchart TB
+    subgraph EDGE["EDGE LAYER"]
+        T["Store POS terminals<br/>Offline event queues<br/><b>Level 1: simulated / harness-tested</b>"]
+    end
+
+    subgraph API["INGESTION LAYER"]
+        A1["FastAPI replica 1<br/>POST /api/v1/events/batch"]
+        A2["FastAPI replica 2<br/>POST /api/v1/events/batch"]
+        H["Health endpoint"]
+    end
+
+    subgraph CORE["EVENT PROCESSING"]
+        V["Pydantic validation<br/>Timezone-aware timestamps<br/>Batch size 1–1000"]
+        D["Idempotent event insert<br/>Unique event_id"]
+        P["Event processor"]
+        R["Reference resolver<br/>Park missing sale references<br/>Resolve when sale arrives"]
+        F["Financial validation<br/>Sale / return / void<br/>Row lock + cumulative return checks"]
+        L2["LEVEL 2 — PLANNED<br/>02:00 business-day close<br/>Late-event adjustment entries<br/>Gift-card offline leases / limits"]
+        L3["LEVEL 3 — PLANNED<br/>Convergent loyalty operations<br/>Negative-balance policy<br/>Snapshots for faster rebuild"]
+    end
+
+    subgraph DB["POSTGRESQL 17 — SHARED PERSISTENCE"]
+        E[("events<br/><b>Implemented</b>")]
+        LE[("ledger_entries<br/><b>Implemented</b>")]
+        PR[("pending_references<br/><b>Implemented</b>")]
+        DT[("daily_totals<br/><b>Implemented</b>")]
+        ST[("stores<br/><b>Implemented</b>")]
+        FUT["Future Level 2 / 3 persistence<br/>Not implemented yet"]
+    end
+
+    subgraph READ["READ / RECOVERY"]
+        Q["Daily totals API<br/>GET /api/v1/events/daily-totals"]
+        RB["Read-model rebuild harness<br/>SHA-256 comparison"]
+        L2R["Level 2 adjustment reporting"]
+        L3R["Level 3 loyalty snapshots / recovery"]
+    end
+
+    T --> A1
+    T --> A2
+    A1 --> V
+    A2 --> V
+    V --> D --> E
+    D --> P
+    P --> R
+    P --> F
+    R <--> PR
+    F --> LE
+    LE --> DT
+    ST --> F
+    ST --> R
+    DT --> Q
+    E --> RB
+    LE --> RB
+    RB --> DT
+    P -. "planned extension" .-> L2
+    P -. "planned extension" .-> L3
+    L2 -.-> FUT
+    L3 -.-> FUT
+    L2 -.-> L2R
+    L3 -.-> L3R
+    H --- A1
+    H --- A2
+
+    classDef done fill:#e7f6ec,stroke:#21834a,color:#123d25,stroke-width:1.5px;
+    classDef planned2 fill:#fff4dc,stroke:#b7791f,color:#68420b,stroke-dasharray:5 3;
+    classDef planned3 fill:#eee8ff,stroke:#7652b5,color:#39266c,stroke-dasharray:5 3;
+    class T,A1,A2,H,V,D,P,R,F,E,LE,PR,DT,ST,Q,RB done;
+    class L2,L2R planned2;
+    class L3,L3R,FUT planned3;
