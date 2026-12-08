@@ -172,3 +172,40 @@ def test_timezone_naive_timestamp_is_rejected():
     response = upload([bad_event])
 
     assert response.status_code == 422
+
+from concurrent.futures import ThreadPoolExecutor
+
+
+def test_concurrent_returns_cannot_exceed_sale_amount():
+    sale = event("sale-concurrent-return", "sale", 1000)
+    sale_id = sale["event_id"]
+
+    sale_response = upload([sale])
+    assert sale_response.status_code == 200
+
+    return_a = event(
+        "return-concurrent-a",
+        "return",
+        700,
+        sale_id
+    )
+
+    return_b = event(
+        "return-concurrent-b",
+        "return",
+        500,
+        sale_id
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(upload, [return_a]),
+            executor.submit(upload, [return_b])
+        ]
+
+        responses = [future.result() for future in futures]
+
+    statuses = [response.status_code for response in responses]
+
+    assert statuses.count(200) == 1
+    assert statuses.count(400) == 1
