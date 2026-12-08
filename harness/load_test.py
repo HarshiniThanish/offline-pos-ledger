@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.databases.connection import SessionLocal
 from app.models import DailyTotal
 
+
 random.seed(42)
 
 BASE_URL = "http://127.0.0.1:8000"
@@ -31,18 +32,22 @@ def get_totals():
             select(
                 DailyTotal.business_date,
                 DailyTotal.net_total_minor
-            ).where(DailyTotal.store_id == STORE_ID)
+            ).where(
+                DailyTotal.store_id == STORE_ID
+            )
         ).all()
 
         return {day: total for day, total in rows}
 
 
 def create_timestamp(start, seconds):
-    return (start + timedelta(seconds=seconds)).isoformat()
+    return (
+        start + timedelta(seconds=seconds)
+    ).isoformat()
 
 
 def main():
-    print("Capturing baseline totals...")
+    print("Capturing baseline totals...", flush=True)
     baseline = get_totals()
 
     start = datetime(2026, 12, 7, tzinfo=TIMEZONE)
@@ -50,14 +55,16 @@ def main():
     sales = []
     expected = defaultdict(int)
 
-    print("Generating sales...")
+    # Generate sales
+    print("Generating sales...", flush=True)
 
-    for _ in range(SALE_COUNT):
+    for i in range(SALE_COUNT):
         event_id = f"load-sale-{uuid4()}"
         amount = random.randint(100, 10000)
         seconds = random.randint(0, 86400)
 
         occurred_at = create_timestamp(start, seconds)
+
         business_date = (
             start + timedelta(seconds=seconds)
         ).date()
@@ -74,13 +81,25 @@ def main():
 
         expected[business_date] += amount
 
-    print("Generating orphan returns...")
+        if (i + 1) % 10000 == 0:
+            print(f"Generated {i + 1}/{SALE_COUNT} sales")
 
-    selected_sales = random.sample(sales, RETURN_COUNT)
+    # Generate returns
+    print("Generating returns...", flush=True)
+
+    selected_sales = random.sample(
+        sales,
+        RETURN_COUNT
+    )
+
     returns = []
 
     for sale in selected_sales:
-        amount = random.randint(1, sale["amount_minor"])
+        amount = random.randint(
+            1,
+            sale["amount_minor"]
+        )
+
         seconds = random.randint(86400, 172799)
 
         returns.append({
@@ -100,37 +119,61 @@ def main():
 
         expected[business_date] -= amount
 
-    # Deliver all returns before their referenced sales.
-    random.shuffle(returns)
-    random.shuffle(sales)
+    # Combine all unique events
+    unique_events = sales + returns
 
-    unique_events = returns + sales
-
-    # Add exactly 12,000 duplicate deliveries.
+    # Generate duplicate deliveries
     duplicates = random.choices(
         unique_events,
         k=DUPLICATES
     )
 
+    # Combine and shuffle every delivery
     deliveries = unique_events + duplicates
-    random.shuffle(deliveries[:0])  # No-op; preserve orphan ordering.
 
-    # Keep orphan returns first to guarantee orphan resolution.
-    deliveries = returns + sales + duplicates
+    random.shuffle(deliveries)
+
+    # Identify returns delivered before their sales
+    sale_positions = {
+        event["event_id"]: index
+        for index, event in enumerate(deliveries)
+        if event["event_type"] == "sale"
+    }
+
+    orphan_returns_delivered_first = sum(
+        1
+        for index, event in enumerate(deliveries)
+        if event["event_type"] == "return"
+        and sale_positions[event["reference_event_id"]] > index
+    )
 
     assert len(deliveries) == TOTAL_DELIVERIES
 
+    print("\n===== DELIVERY GENERATION SUMMARY =====")
+    print(f"Total deliveries: {len(deliveries)}")
     print(f"Unique events: {len(unique_events)}")
-    print(f"Duplicate deliveries: {len(duplicates)}")
-    print(f"Orphan returns: {len(returns)}")
-    print("Uploading batches...")
+    print(f"Sales: {SALE_COUNT}")
+    print(f"Returns: {RETURN_COUNT}")
+    print(f"Duplicates: {len(duplicates)}")
+    print(
+        "Returns delivered before referenced sales:",
+        orphan_returns_delivered_first
+    )
+
+    # Upload batches
+    print("\nUploading batches...", flush=True)
 
     with httpx.Client(
         base_url=BASE_URL,
         timeout=120
     ) as client:
 
-        for start_index in range(0, len(deliveries), BATCH_SIZE):
+        for start_index in range(
+            0,
+            len(deliveries),
+            BATCH_SIZE
+        ):
+
             batch = deliveries[
                 start_index:start_index + BATCH_SIZE
             ]
@@ -143,7 +186,8 @@ def main():
             if response.status_code != 200:
                 raise RuntimeError(
                     f"Batch failed at {start_index}: "
-                    f"{response.status_code} {response.text}"
+                    f"{response.status_code} "
+                    f"{response.text}"
                 )
 
             completed = min(
@@ -151,26 +195,39 @@ def main():
                 TOTAL_DELIVERIES
             )
 
-            print(f"Uploaded {completed}/{TOTAL_DELIVERIES}")
+            print(
+                f"Uploaded {completed}/{TOTAL_DELIVERIES}",
+                flush=True
+            )
 
-    print("Checking daily totals...")
+    # Validate daily totals
+    print("\nChecking daily totals...", flush=True)
 
     actual = get_totals()
 
     for day, expected_delta in expected.items():
-        actual_delta = actual.get(day, 0) - baseline.get(day, 0)
+
+        actual_delta = (
+            actual.get(day, 0) - baseline.get(day, 0)
+        )
 
         if actual_delta != expected_delta:
             raise AssertionError(
                 f"Mismatch on {day}: "
-                f"expected {expected_delta}, got {actual_delta}"
+                f"expected {expected_delta}, "
+                f"got {actual_delta}"
             )
 
-    print("\nLOAD TEST PASSED")
+    print("\n===== LOAD TEST PASSED =====")
     print(f"Total deliveries: {TOTAL_DELIVERIES}")
     print(f"Unique events: {UNIQUE_EVENTS}")
+    print(f"Sales: {SALE_COUNT}")
+    print(f"Returns: {RETURN_COUNT}")
     print(f"Duplicates: {DUPLICATES}")
-    print(f"Orphan returns: {RETURN_COUNT}")
+    print(
+        "Returns delivered before referenced sales:",
+        orphan_returns_delivered_first
+    )
     print("All daily totals match expected values.")
 
 
